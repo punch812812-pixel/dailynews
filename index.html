@@ -100,7 +100,7 @@ h2.headline{font-family:var(--serif);font-weight:900;font-size:clamp(1.45rem,4.4
 .wordhelp .w-item{margin-bottom:6px}
 .wordhelp .w-item:last-child{margin-bottom:0}
 
-/* 생각해 보기 */
+/* 오늘의 질문 */
 .thinkbox{background:var(--box);border-left:5px solid var(--ink);padding:16px 20px;margin:18px 0 0}
 .thinkbox p{font-size:.95rem;word-break:keep-all}
 
@@ -161,13 +161,13 @@ footer.pub b{color:var(--ink)}
 .hash-row span{cursor:pointer}
 .hash-row span:hover{color:var(--red);text-decoration:underline}
 
-/* ── 인쇄(학습지) 모드 ── */
+/* ── 인쇄 모드 (기사·낱말 도움·오늘의 질문만, 쓰기 칸 없음) ── */
 .print-btn{font-family:var(--sans);font-size:.8rem;border:1px solid var(--line-soft);
   background:transparent;padding:7px 14px;cursor:pointer;color:var(--ink);margin-left:8px}
 .print-btn:hover{border-color:var(--ink)}
 .ws-only{display:none}
 @media print{
-  @page{margin:11mm 13mm}
+  @page{margin:9mm 13mm}
   body{background:#fff;font-size:10.5pt}
   .issue-nav,.day-tabs,.today-note,.std-strip,.slogan,.mast-side,.print-btn,
   .browse-btn,.tagview,.quick-row,footer.pub,.src-links,.hash-row,
@@ -179,24 +179,22 @@ footer.pub b{color:var(--ink)}
   .meta-row{margin:8px 0 5px}
   h2.headline{font-size:15pt;line-height:1.35}
   .deck{font-size:11pt;margin-top:5px}
-  .body-rule{margin:10px 0}
-  .piece p.para{font-size:11pt;line-height:1.8;margin-bottom:.9em}
-  .wordhelp,.thinkbox{border-color:#999;background:#fff;padding:9px 13px;margin-top:11px}
-  .wordhelp h3,.thinkbox h3{margin-bottom:5px;font-size:9.5pt}
-  .wordhelp dl,.wordhelp .w-item,.thinkbox p{font-size:10.5pt;line-height:1.65}
+  .body-rule{margin:7px 0}
+  .piece p.para{font-size:11pt;line-height:1.7;margin-bottom:.55em}
+  .wordhelp,.thinkbox{border-color:#999;background:#fff;padding:7px 12px;margin-top:9px}
+  .wordhelp h3,.thinkbox h3{margin-bottom:4px;font-size:9.5pt}
+  .wordhelp{display:grid;grid-template-columns:1fr 1fr;column-gap:16px}
+  .wordhelp h3{grid-column:1 / -1}
+  .wordhelp .w-item{margin-bottom:2px}
+  .wordhelp dl,.wordhelp .w-item,.thinkbox p{font-size:10.5pt;line-height:1.5}
   .thinkbox{border-left:4px solid #000}
-  .thinkbox h3::before{content:"2. "}
   .std-tags{display:none !important}
   .ws-std{text-align:right;font-size:8pt;color:#555;margin-top:4px}
   .ws-std b{color:#333}
-  .wordhelp,.thinkbox,.ws-summary{page-break-inside:avoid;break-inside:avoid}
+  .wordhelp,.thinkbox{page-break-inside:avoid;break-inside:avoid}
   .ws-only{display:block}
   .ws-head{display:flex;justify-content:space-between;font-size:9.5pt;
     border-bottom:1.5px solid #000;padding-bottom:3px;margin-bottom:8px}
-  .ws-summary{margin-top:11px;border:1px solid #999;padding:9px 13px}
-  .ws-summary .ws-label{font-size:9.5pt;letter-spacing:.2em;font-weight:700;margin-bottom:4px}
-  .ws-line{border-bottom:1px dotted #888;height:34px}
-  .ws-answer{margin-top:6px}
   .ws-src{font-size:8.5pt;color:#555;margin:2px 0 0}
 }
 
@@ -234,7 +232,7 @@ footer.pub b{color:var(--ink)}
 </div>
 
 <div class="day-tabs" role="tablist" aria-label="요일별 기사" id="dayTabs"></div>
-<p class="today-note" id="todayNote"><button class="print-btn" onclick="window.print()">🖨 학습지로 인쇄</button></p>
+<p class="today-note" id="todayNote"><button class="print-btn" onclick="window.print()">🖨 기사 인쇄</button></p>
 
 <main id="main"></main>
 
@@ -313,14 +311,9 @@ function articleHTML(a, issue){
       <h3>낱말 도움</h3>
       ${a.words.map(([w,d])=>`<div class="w-item"><dt>${esc(w)}</dt><dd> — ${esc(d)}</dd></div>`).join("")}
     </section>
-    <div class="ws-only ws-summary">
-      <div class="ws-label">1. 한 줄 요약 — 이 기사에서 가장 중요한 내용을 한 문장으로 써 보세요</div>
-      <div class="ws-line"></div><div class="ws-line"></div>
-    </div>
     <section class="thinkbox">
-      <h3><span class="ws-only-inline"></span>생각해 보기</h3>
+      <h3>오늘의 질문</h3>
       <p>${esc(a.think)}</p>
-      <div class="ws-only ws-answer"><div class="ws-line"></div><div class="ws-line"></div><div class="ws-line"></div></div>
     </section>
     <div class="std-tags">
       ${a.standards.map(([c,l])=>`<span class="std-tag"><b>[${c}]</b>${esc(l)}</span>`).join("")}
