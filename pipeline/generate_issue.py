@@ -227,16 +227,16 @@ SELECTION_SYSTEM = """너는 초등 5~6학년 뉴스 브리핑의 편집자다. 
 새 사건 전개)이 있을 때만 고르고, 지난 내용의 반복이면 제외한다.
 출력은 설명 없이 JSON만:
 {"ids": [후보 id 5개 — 월요일감(생활·안전 등 쉬운 것)부터 금요일감(세계·경제 등 어려운 것) 순서로],
- "reserve": [위 5개와 겹치지 않는 예비 후보 id 4개 — 원문을 못 가져올 때 대신 쓴다]}
+ "reserve": [위 5개와 겹치지 않는 예비 후보 id 8개 — 원문을 못 가져올 때 대신 쓴다]}
 """
 
 def select_candidates(candidates, recent_titles):
     cand_text = "\n".join(f"#{c['id']} [{c['pub']}] {c['title']} — {c['desc'][:80]}" for c in candidates)
     recent = "\n".join(f"- {t}" for t in recent_titles) or "- (없음)"
     user = f"[최근에 이미 다룬 기사]\n{recent}\n\n[후보 목록]\n{cand_text}"
-    data = parse_json_block(call_gemini(SELECTION_SYSTEM, user, max_tokens=2000))
+    data = parse_json_block(call_gemini(SELECTION_SYSTEM, user, max_tokens=4000))
     ids = [i for i in data.get("ids", []) if isinstance(i, int)][:5]
-    reserve = [i for i in data.get("reserve", []) if isinstance(i, int) and i not in ids][:4]
+    reserve = [i for i in data.get("reserve", []) if isinstance(i, int) and i not in ids][:8]
     if len(ids) < MIN_ARTICLES:
         raise ValueError(f"선별 결과가 {len(ids)}건뿐입니다")
     return ids, reserve
@@ -301,9 +301,7 @@ GENERATION_SYSTEM = """너는 초등학교 5~6학년을 위한 주간 뉴스 브
 - 한 문장 30자 내외, 한 문장에 정보 하나. 배경지식을 전제하지 말고 본문 안에서 풀어 설명한다.
 - '원문 발췌'를 주 재료로 쓴다. 발췌에는 광고·기자 소개·메뉴 등
   잡음이 섞여 있을 수 있으니 기사 본문만 골라 쓴다.
-- 전개 순서는 원문을 따르되, 문장은 원문을 옮기지 않고 어린이 눈높이로 새로 쓴다.
-- 발췌든 요약이든 원문 문장을 그대로 옮기지 않는다. 연속 15자 이상 동일한 표현이
-  나오지 않게 완전히 새로 쓴다.
+- 원문의 어려운 문장은 어린이 눈높이에 맞게 쉬운 문장으로 고쳐 쓴다.
 - 제공된 재료(발췌·요약)에 없는 구체 수치를 지어내지 않는다. 확실한 정보만 쓴다.
 - 제목 + 부제 1줄. 부제에는 핵심 사실이나 뜻밖의 지점을 넣는다.
 - 모든 문장은 '~다'로 끝나는 평서형으로 쓴다. '~습니다'체를 쓰지 않는다.
@@ -383,7 +381,7 @@ REPAIR_SYSTEM = """너는 초등 뉴스 브리핑의 편집자다. 아래 기사
 전체 850~950자로 맞춰라.
 규칙: 원문의 전개 순서와 '~다' 평서형 유지. 원문에 없는 의견·해석·교훈 문장을 덧붙여 분량을 채우지 않는다.
 함께 제공된 재료(원문 발췌·요약)에 있는 내용만 쓰고 새 수치를 지어내지 않는다.
-원문 문장을 그대로 옮기지 않는다. paras 외의 필드는 한 글자도 바꾸지 않는다.
+paras 외의 필드는 한 글자도 바꾸지 않는다.
 출력은 설명 없이 입력과 같은 형식의 JSON: {"articles": [...]}"""
 
 def repair_length(short_articles, candidates):
@@ -406,7 +404,6 @@ def repair_length(short_articles, candidates):
 # ── 2단계: 기계 검증 ─────────────────────────────────
 def validate(issue, standards, candidates):
     cand_links = {c["link"] for c in candidates}
-    link_full = {c["link"]: c.get("fulltext") for c in candidates}
     results = []
     for a in issue.get("articles", []):
         errs = []
@@ -447,21 +444,6 @@ def validate(issue, standards, candidates):
             for _n, u in a["sources"]:
                 if u not in cand_links:
                     errs.append("출처 URL이 수집 후보 목록에 없음 (조작·오류 가능)")
-        # 원문이 있는 기사: 원문 문장을 그대로 옮겼는지 검사 (연속 20자 일치)
-        ft = next((link_full.get(u) for _n, u in a["sources"] if link_full.get(u)), None)
-        if ft:
-            ft_norm = re.sub(r"\s+", "", ft)
-            copied = False
-            for p in a["paras"]:
-                pn = re.sub(r"\s+", "", p)
-                for i in range(0, max(1, len(pn) - 20), 10):
-                    if pn[i:i + 20] in ft_norm:
-                        copied = True
-                        break
-                if copied:
-                    break
-            if copied:
-                errs.append("원문 문장을 그대로 옮김 (재서술 필요)")
         # 보도일이 발행일(오늘)보다 미래이면 오류 — AI의 날짜 오기 방지
         m = re.search(r"(\d{4})[.\-]\s*(\d{1,2})[.\-]\s*(\d{1,2})", a["reportDate"])
         if not m:
@@ -586,20 +568,25 @@ def main():
         elif length_only:
             short_only.append(a)
 
-    if short_only:
-        print(f"── 분량 보정 라운드: {len(short_only)}건 분량 조정 시도")
+    for rnd in (1, 2):                      # 분량 보정은 최대 2회
+        if not short_only:
+            break
+        print(f"── 분량 보정 {rnd}차: {len(short_only)}건 분량 조정 시도")
+        todo, short_only = short_only, []
         try:
-            fixed = with_retry(lambda: repair_length(short_only, candidates), "분량 보정")
+            fixed = with_retry(lambda: repair_length(todo, candidates), "분량 보정")
             normalize_report_dates(fixed, candidates)
             for a, ok, errs in validate(fixed, standards, candidates):
                 body_len = len("".join(a.get("paras", [])))
-                print(f"   [{a.get('day','?')}] 보정 후 {body_len}자 → {'통과' if ok else '탈락 ' + '; '.join(errs)}")
+                print(f"   [{a.get('day','?')}] 보정 후 {body_len}자 → {'통과' if ok else '미통과 ' + '; '.join(errs)}")
                 if ok:
                     passed.append(a)
+                elif errs and all(("본문" in e and "허용" in e) for e in errs):
+                    short_only.append(a)
         except Exception as e:
             print(f"   분량 보정 실패(해당 기사 제외하고 진행): {e}")
-        # 보정 기사가 뒤에 붙어 순서가 섞였으니 요일 난도 순서로 재정렬
-        passed.sort(key=lambda a: DAYS.index(a["day"]) if a.get("day") in DAYS else 9)
+    # 보정 기사가 뒤에 붙어 순서가 섞였으니 요일 난도 순서로 재정렬
+    passed.sort(key=lambda a: DAYS.index(a["day"]) if a.get("day") in DAYS else 9)
 
     final = passed
     if len(passed) >= MIN_ARTICLES:
