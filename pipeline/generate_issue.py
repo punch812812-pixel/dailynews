@@ -185,9 +185,12 @@ def parse_json_block(text):
     raise ValueError("JSON 괄호가 닫히지 않았습니다")
 
 def with_retry(fn, name, tries=4, wait=20):
-    """일시적 API 오류에 자동 재시도. 429(호출 한도)는 분당 한도 리셋을 기다려 75초 대기"""
+    """일시적 API 오류에 자동 재시도. 429(호출 한도)는 분당 한도 리셋을 기다려 75초 대기.
+    시도 횟수는 최소 tries회, 모델 후보가 많으면 모든 예비 모델을 한 번씩 써 볼 만큼 늘어난다."""
     import time
-    for attempt in range(1, tries + 1):
+    attempt = 0
+    while True:
+        attempt += 1
         try:
             return fn()
         except (ValueError, RuntimeError, json.JSONDecodeError, urllib.error.URLError) as e:
@@ -210,8 +213,9 @@ def with_retry(fn, name, tries=4, wait=20):
                     delay, note = 90, " — 구글 서버 일시 장애, 90초 대기 후 재시도"
             else:
                 delay, note = wait, ""
+            limit = max(tries, len(_model_list) + 2)
             print(f"   {name} {attempt}차 시도 실패: {e}{note}")
-            if attempt == tries:
+            if attempt >= limit:
                 raise
             time.sleep(delay)
 
