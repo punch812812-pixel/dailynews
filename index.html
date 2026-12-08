@@ -83,6 +83,11 @@ h2.headline{font-family:var(--serif);font-weight:900;font-size:clamp(1.45rem,4.4
   line-height:1.4;word-break:keep-all}
 .deck{font-weight:700;font-size:.98rem;margin-top:10px;word-break:keep-all}
 .body-rule{border:0;border-top:1px solid var(--line-soft);margin:20px 0}
+
+/* 기사 사진 (화면 전용) */
+.photo{margin:18px 0 0}
+.photo img{display:block;width:100%;max-height:440px;object-fit:cover;background:var(--box)}
+.photo figcaption{font-size:.75rem;color:var(--ink-soft);margin-top:6px}
 .piece p.para{font-size:1.02rem;margin-bottom:1.15em;word-break:keep-all}
 .piece p.para:last-of-type{margin-bottom:0}
 
@@ -174,7 +179,7 @@ footer.pub b{color:var(--ink)}
   header.masthead{display:none !important}
   article.piece{padding:0;page-break-after:always;animation:none}
   article.piece:last-of-type{page-break-after:auto}
-  .piece-end,.all-divider{display:none}
+  .piece-end,.all-divider,.photo{display:none !important}
   .piece-head{margin-bottom:6px}
   .meta-row{margin:8px 0 5px}
   h2.headline{font-size:15pt;line-height:1.35}
@@ -285,6 +290,18 @@ function todayDayIdx(){
 
 /* ═══════ 렌더 ═══════ */
 function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
+function escAttr(s){return esc(s).replace(/"/g,"&quot;")}
+
+/* 기사 사진: 원문 기사의 대표 사진을 신문사 주소에서 바로 불러온다. 못 불러오면 자리째 숨긴다 */
+function photoHTML(a){
+  if(!a.image || !/^https:\/\//.test(a.image)) return "";
+  const src = a.sources && a.sources[0] ? esc(a.sources[0][0]) : "원문 기사";
+  return `<figure class="photo">
+      <img src="${escAttr(a.image)}" alt="${escAttr(a.title)} 관련 사진" loading="lazy"
+        referrerpolicy="no-referrer" onerror="this.closest('figure').remove()">
+      <figcaption>사진: ${src} (원문 기사)</figcaption>
+    </figure>`;
+}
 
 function articleHTML(a, issue){
   return `
@@ -300,6 +317,7 @@ function articleHTML(a, issue){
     </div>
     <h2 class="headline">${esc(a.title)}</h2>
     <p class="deck">${esc(a.deck)}</p>
+    ${photoHTML(a)}
     <div class="ws-only ws-std">${a.standards.map(([c,l])=>`<b>[${c}]</b> ${esc(l)}`).join(" · ")}</div>
     <hr class="body-rule">
     ${a.paras.map(p=>`<p class="para">${esc(p)}</p>`).join("")}
