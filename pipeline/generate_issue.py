@@ -5,7 +5,7 @@
 
 흐름:
   0단계 수집:     네이버 뉴스 API로 최근 7일 후보 기사 수집
-  1단계 선별·생성: Gemini가 후보 중 5건(+예비 4건) 선별 → 원문 확보 → 호(issue) JSON 초안
+  1단계 선별·생성: Gemini가 후보 중 5건(+예비 8건) 선별 → 원문·대표 사진 확보 → 호(issue) JSON 초안
                   (본문 800~1000자, 원문 전개 순서를 따름, 편집자 의견 문단 없음)
   2단계 기계 검증: 형식·분량·성취기준 코드 실존·출처 URL이 후보 목록에 실존하는지
   3단계 AI 검수:   수위·규격 체크리스트 감사 → 탈락 기사 제거
@@ -246,15 +246,33 @@ def select_candidates(candidates, recent_titles):
     return ids, reserve
 
 # ── 1.5단계: 선정 기사 원문 수집 ─────────────────────
+IMAGE_SKIP = ("logo", "default", "noimage", "no_image", "blank", "placeholder")
+
+def extract_image(html, link):
+    """기사 대표 사진 주소(og:image, 없으면 twitter:image). 로고·공통 이미지는 거른다"""
+    for prop in ("og:image", "twitter:image"):
+        for pat in (rf'<meta[^>]+(?:property|name)=["\']{prop}["\'][^>]*content=["\']([^"\']+)',
+                    rf'<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name)=["\']{prop}["\']'):
+            m = re.search(pat, html, flags=re.I)
+            if m:
+                url = urllib.parse.urljoin(link, m.group(1).strip().replace("&amp;", "&"))
+                if not url.startswith(("http://", "https://")):
+                    return None
+                name = urllib.parse.urlparse(url).path.lower()
+                if any(k in name for k in IMAGE_SKIP):
+                    return None
+                return url.replace("http://", "https://", 1)
+    return None
+
 def fetch_article(link, timeout=25):
-    """기사 원문 본문 추출. 실패하면 None (요약 기반으로 폴백)"""
+    """기사 원문 본문과 대표 사진 주소 추출 → (본문 또는 None, 사진 주소 또는 None)"""
     req = urllib.request.Request(link, headers={
         "User-Agent": "Mozilla/5.0 (compatible; NewsBriefBot/1.0; +education)"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             raw = r.read()
     except Exception:
-        return None
+        return None, None
     html = None
     for enc in ("utf-8", "euc-kr", "cp949"):
         try:
@@ -264,6 +282,7 @@ def fetch_article(link, timeout=25):
             continue
     if html is None:
         html = raw.decode("utf-8", "ignore")
+    image = extract_image(html, link)
     # 스크립트·스타일 제거 → article 태그 우선 → 태그 제거 → 짧은 잡음 줄 제거
     html = re.sub(r"<(script|style|noscript)[^>]*>[\s\S]*?</\1>", " ", html, flags=re.I)
     m = re.search(r"<article[^>]*>([\s\S]*?)</article>", html, flags=re.I)
@@ -276,8 +295,8 @@ def fetch_article(link, timeout=25):
     lines = [re.sub(r"[ \t]+", " ", l).strip() for l in text.split("\n")]
     body = "\n".join(l for l in lines if len(l) >= 15)
     if len(body) < 300:          # 본문이라 하기엔 너무 짧으면 실패 처리
-        return None
-    return body[:3500]
+        return None, image
+    return body[:3500], image
 
 # ── 2단계: 집필 ──────────────────────────────────────
 GENERATION_SYSTEM = """너는 초등학교 5~6학년을 위한 주간 뉴스 브리핑의 편집자다.
@@ -531,8 +550,9 @@ def main():
     print("── 1.5단계: 선정 기사 원문 수집")
     def get_fulltext(c):
         if "fulltext" not in c:
-            ft = fetch_article(c["link"])
+            ft, img = fetch_article(c["link"])
             c["fulltext"] = ft if ft and len(ft) >= FULLTEXT_MIN else None
+            c["image"] = img
         return c["fulltext"]
     reserve_q = [by_id[i] for i in reserve if i in by_id]
     picked = []
@@ -655,9 +675,14 @@ def main():
     if len(final) < MIN_ARTICLES:
         sys.exit(f"결호: 통과 기사 {len(final)}건 (< {MIN_ARTICLES}). 이번 주는 발행하지 않습니다.")
 
+    by_link = {c["link"]: c for c in candidates}
     for i, a in enumerate(final):
         a["day"] = DAYS[i]
-        a.pop("candidate_id", None)
+        a.pop("image", None)                 # AI가 써 넣은 값은 믿지 않는다
+        c = by_id.get(a.pop("candidate_id", None)) or next(
+            (by_link[u] for _n, u in a.get("sources", []) if u in by_link), None)
+        if c and c.get("image"):
+            a["image"] = c["image"]
     issues.append({
         "no": last_no + 1,
         "date": today.strftime("%Y-%m-%d"),
